@@ -3795,6 +3795,47 @@ void request_expect(const std::string& kind, unsigned ms) {
     ReleaseSRWLockExclusive(&g_expect_lock);
 }
 
+// `record N [STEP [DIV]]`: the next N frames' left eye (or the screen image of a 2D frame), every STEP-th,
+// 1/DIV of the size each way (default 4), as k7vr\rec_NNNNN.png (for videos; the game waits while each is
+// written, so the frames are consecutive whatever the disk does).
+static volatile LONG g_record_left, g_record_step = 1, g_record_div = 4;
+static unsigned g_record_index, g_record_count;
+
+void request_record(unsigned frames, unsigned step, unsigned div) {
+    InterlockedExchange(&g_record_step, LONG(step ? step : 1));
+    InterlockedExchange(&g_record_div, LONG(div ? div : 1));
+    InterlockedExchange(&g_record_left, LONG(frames));
+}
+
+static void record_frame(ID3D11Texture2D* tex) {
+    if (g_record_left <= 0 || !tex) return;
+    const LONG left = InterlockedDecrement(&g_record_left);
+    if (g_record_count++ % unsigned(g_record_step) == 0) {
+        std::vector<uint8_t> px;
+        UINT w = 0, h = 0;
+        if (read_bgra(tex, false, px, &w, &h)) {
+            const UINT f = UINT(g_record_div);
+            const UINT ow = w / f, oh = h / f;
+            std::vector<uint8_t> out(size_t(ow) * oh * 4);
+            for (UINT y = 0; y < oh; ++y)
+                for (UINT x = 0; x < ow; ++x)
+                    for (int c = 0; c < 4; ++c) {
+                        unsigned sum = 0;
+                        for (UINT dy = 0; dy < f; ++dy)
+                            for (UINT dx = 0; dx < f; ++dx) sum += px[((size_t(y) * f + dy) * w + x * f + dx) * 4 + c];
+                        out[(size_t(y) * ow + x) * 4 + c] = uint8_t(c == 3 ? 255 : sum / (f * f));
+                    }
+            wchar_t name[64];
+            swprintf(name, 64, L"rec_%05u.png", g_record_index++);
+            save_png(path_in(name), ow, oh, ow * 4, out.data());
+        }
+    }
+    if (left == 0) {
+        logf("record: %u frames saved (rec_%05u.png last)", g_record_index, g_record_index - 1);
+        g_record_count = 0;
+    }
+}
+
 static unsigned hand_off_textures() { return vr::textures_made() + g_eye_targets_made; }
 
 static void expect_finish() {
@@ -4069,6 +4110,7 @@ static void end_frame(IDXGISwapChain* sc) {
                  view_rect.c_str());
         }
         expect_frame(menu ? 1 : left ? 0 : 2, left, screen);
+        record_frame(left ? (vr::submitted(0) ? vr::submitted(0) : left) : screen);
         if (g_sweep) {  // (tools\catalog.py reads these lines and files)
             g_sweep = false;
             const unsigned n = g_sweep_index++;

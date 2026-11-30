@@ -7,6 +7,10 @@
 //   view YAW PITCH          simulated head direction from the game camera, degrees (+yaw right, +pitch up)
 //   hand YAW PITCH          simulated right controller direction, degrees (sim mode; aims in aim mode)
 //   gun NAME A [B C]        live aim-mode tuning: scale S / pivot X Y Z / clip Z / recoil K (this gun) / clearance M / converge M / depth 0|1 / hudmask F
+//   record N [STEP [DIV]]   the next N frames' left eye, every STEP-th, at 1/DIV size (default 4;
+//                           rec_NNNNN.png)
+//   freeze / unfreeze       hold the game after the next frame (logs "frozen") until `unfreeze`,
+//                           which acts as soon as it is read; steps sent meanwhile run after it
 //   pair                    PNGs of both eyes of the next frame (pair_NNN_L/R.png; OpenVR: also the
 //                           textures handed to the HUD and screen panels)
 //   panels HUD SCREEN       show (1) or hide (0) the HUD and screen overlay panels (OpenVR)
@@ -78,6 +82,8 @@ struct Step {
 };
 
 static std::mutex g_mx;
+static bool g_frozen;            // `freeze`: control_poll holds the game until `unfreeze`
+static ULONGLONG g_frozen_since;
 static std::deque<Step> g_steps;
 static bool g_running;
 static Step g_cur;
@@ -152,6 +158,15 @@ static void run_line(const std::string& line) {
     ss >> cmd;
     if (cmd.empty() || cmd[0] == '#') return;
     std::lock_guard lock(g_mx);
+    if (cmd == "unfreeze") {  // immediately (see `freeze`)
+        if (g_frozen) logf("unfrozen");
+        g_frozen = false;
+        return;
+    }
+    if (cmd == "freeze") {  // a step: from the next frame the game waits until `unfreeze` (at most 120 s)
+        g_steps.push_back(Step{.action = [] { g_frozen = true; g_frozen_since = GetTickCount64(); }});
+        return;
+    }
     if (cmd == "flush") {  // immediately: drop queued steps and release anything held
         if (g_running && g_cur.vk) post_key(g_cur.vk, false);
         if (g_running && g_cur.mouse)
@@ -327,6 +342,10 @@ static void run_line(const std::string& line) {
         float deg = 0;
         ss >> deg;
         g_steps.push_back(Step{.action = [=] { set_fov_inflate(deg); }});
+    } else if (cmd == "record") {
+        unsigned frames = 60, step = 1, div = 4;
+        ss >> frames >> step >> div;
+        g_steps.push_back(Step{.action = [=] { request_record(frames, step, div); }});
     } else if (cmd == "hudlog") {
         int frames = 1;
         ss >> frames;
@@ -438,6 +457,7 @@ static void run_line(const std::string& line) {
 
 // Advances the step queue; called every frame (and from the pad hook, whichever comes first).
 static void advance_locked() {
+    if (g_frozen) return;  // (the pad hook may run while the game is held)
     ULONGLONG now = GetTickCount64();
     if (g_running && (now >= g_cur_end || (g_cur.watch && log_watch_hit()))) {
         if (g_cur.watch && !log_watch_hit()) logf("waitlog: timed out");
@@ -469,25 +489,47 @@ static void advance_locked() {
     }
 }
 
+static void read_command_file() {
+    std::wstring path = path_in(L"cmd.txt");
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    if (FILE* f = _wfopen(path.c_str(), L"rb")) {
+        std::string text;
+        char buf[4096];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), f)) > 0) text.append(buf, n);
+        fclose(f);
+        DeleteFileW(path.c_str());
+        std::stringstream ss(text);
+        std::string line;
+        while (std::getline(ss, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            run_line(line);
+        }
+    }
+}
+
+static bool frozen() {
+    std::lock_guard lock(g_mx);
+    return g_frozen;
+}
+
 Requests control_poll() {
     Requests req;
-    std::wstring path = path_in(L"cmd.txt");
-    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        if (FILE* f = _wfopen(path.c_str(), L"rb")) {
-            std::string text;
-            char buf[4096];
-            size_t n;
-            while ((n = fread(buf, 1, sizeof(buf), f)) > 0) text.append(buf, n);
-            fclose(f);
-            DeleteFileW(path.c_str());
-            std::stringstream ss(text);
-            std::string line;
-            while (std::getline(ss, line)) {
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                run_line(line);
+    // `freeze`: the frame that began it has been drawn (and anything it asked for saved); the game
+    // waits here, reading commands, until `unfreeze` (steps sent meanwhile queue up for after).
+    if (frozen()) {
+        logf("frozen");
+        while (frozen()) {
+            Sleep(5);
+            read_command_file();
+            std::lock_guard lock(g_mx);
+            if (g_frozen && GetTickCount64() - g_frozen_since > 120000) {
+                logf("freeze: 120 s without unfreeze, going on");
+                g_frozen = false;
             }
         }
     }
+    read_command_file();
     std::lock_guard lock(g_mx);
     advance_locked();
     req = g_pending;

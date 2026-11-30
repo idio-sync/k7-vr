@@ -91,6 +91,8 @@ void request_aim_trace(int frames);  // `aimtrace N`: log aim/camera yaws for N 
 void request_hud_log(int frames);    // `hudlog N`: log the draws routed to the HUD overlay for N frames
 // `expect KIND MS`: check how the next MS of frames go to the headset (hooks_d3d.cpp, g_expect)
 void request_expect(const std::string& kind, unsigned ms);
+// `record N [STEP [DIV]]`: save the next N frames' left eye, every STEP-th, at 1/DIV size (rec_*.png)
+void request_record(unsigned frames, unsigned step, unsigned div);
 void set_gun_param(const std::string& name, const float v[3]);  // `gun` command: scale/pivot/clip/converge/depth/hudmask
 
 Requests control_poll();      // once per frame
