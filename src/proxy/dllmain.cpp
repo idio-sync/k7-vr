@@ -14,6 +14,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         k7::install_input_hook();
         k7::install_xinput_hook();
         k7::install_file_hooks();
+        k7::install_clock_hook();
         k7::install_vr_profile();
         k7::start_audio_mute();
     } else if (reason == DLL_PROCESS_DETACH) {

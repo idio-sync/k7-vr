@@ -18,6 +18,7 @@ add_library(k7vr SHARED
     src/proxy/vtbl_index.cpp
     src/proxy/ctx_wrap.cpp
     src/proxy/hooks_d3d.cpp
+    src/proxy/clock.cpp
     src/proxy/hooks_compile.cpp
     src/proxy/hooks_folder.cpp
     src/proxy/hooks_input.cpp

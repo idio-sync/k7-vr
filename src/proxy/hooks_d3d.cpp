@@ -3976,6 +3976,7 @@ static void limit_background_rate(IDXGISwapChain* sc) {
 
 static void end_frame(IDXGISwapChain* sc) {
     ++g_frame;
+    clock_frame();
     if (g_hud_log > 0) --g_hud_log;
     g_draws_last = g_draws;
     g_draws = 0;

@@ -36,6 +36,10 @@ void install_d3d_hooks();
 void install_compile_hook();
 void install_folder_hook();
 void install_file_hooks();
+// The game's clock (clock.cpp): `clock fixed` makes it advance 1/60 s per presented frame.
+void install_clock_hook();
+void set_fixed_clock(bool fixed);
+void clock_frame();  // once per presented frame (hooks_d3d.cpp)
 void install_vr_profile();  // VR: the game's killer7.ini from k7vr\ with the controllers' bindings
 void start_audio_mute();
 

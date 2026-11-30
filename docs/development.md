@@ -89,7 +89,9 @@ Running the game overwrites `k7vr\k7vr.log` and deletes the previous run's `pair
   `waitlog [ms] TEXT` holds the script until a log line containing TEXT is written, for screens
   too brief to hit with `wait` (e.g. `waitlog 30000 static surround on`, then `pair`).
   `record N [STEP [DIV]]` saves the left eye of the next N frames (every STEP-th, 1/DIV size) as
-  `rec_*.png` for videos; `freeze` holds the game after the next frame until `unfreeze`, so a
+  `rec_*.png` for videos (with `clock fixed` first: the game moves by elapsed time, so a recording
+  that slows it down would play back fast; the fixed clock gives it 1/60 s per frame, and
+  `waitframes N` waits in those frames); `freeze` holds the game after the next frame until `unfreeze`, so a
   script can look at a `pair` and react on the very next frame (the README's clip was made
   this way: aiming at a Heaven Smile's weak point).
 - `tools\sheet.ps1 -Out sheet.png -Last 4` tiles the newest screenshots.

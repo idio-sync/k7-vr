@@ -9,6 +9,9 @@
 //   gun NAME A [B C]        live aim-mode tuning: scale S / pivot X Y Z / clip Z / recoil K (this gun) / clearance M / converge M / depth 0|1 / hudmask F
 //   record N [STEP [DIV]]   the next N frames' left eye, every STEP-th, at 1/DIV size (default 4;
 //                           rec_NNNNN.png)
+//   clock fixed|real        the game's clock: 1/60 s per presented frame (recordings play at the
+//                           game's speed whatever slows the frames) or real (harness profiles only)
+//   waitframes N            wait N presented frames (game time under `clock fixed`)
 //   freeze / unfreeze       hold the game after the next frame (logs "frozen") until `unfreeze`,
 //                           which acts as soon as it is read; steps sent meanwhile run after it
 //   pair                    PNGs of both eyes of the next frame (pair_NNN_L/R.png; OpenVR: also the
@@ -79,7 +82,10 @@ struct Step {
     float yaw = 0, pitch = 0;
     std::function<void()> action;  // run when the step starts (memory commands)
     bool watch = false;            // `waitlog`: also ends when the watched log line comes
+    unsigned frames = 0;           // `waitframes`: ends after this many presented frames instead
 };
+static unsigned g_polls;           // presented frames (control_poll runs once per frame)
+static unsigned g_cur_start_poll;  // ...when the current step started
 
 static std::mutex g_mx;
 static bool g_frozen;            // `freeze`: control_poll holds the game until `unfreeze`
@@ -342,6 +348,15 @@ static void run_line(const std::string& line) {
         float deg = 0;
         ss >> deg;
         g_steps.push_back(Step{.action = [=] { set_fov_inflate(deg); }});
+    } else if (cmd == "waitframes") {  // a wait of N presented frames (game time with `clock fixed`)
+        unsigned n = 60;
+        ss >> n;
+        g_steps.push_back(Step{.ms = 0, .frames = n ? n : 1});
+    } else if (cmd == "clock") {  // fixed: the game's clock advances 1/60 s per frame (recordings); real
+        std::string mode;
+        ss >> mode;
+        const bool fixed = mode == "fixed";
+        g_steps.push_back(Step{.action = [=] { set_fixed_clock(fixed); }});
     } else if (cmd == "record") {
         unsigned frames = 60, step = 1, div = 4;
         ss >> frames >> step >> div;
@@ -459,7 +474,9 @@ static void run_line(const std::string& line) {
 static void advance_locked() {
     if (g_frozen) return;  // (the pad hook may run while the game is held)
     ULONGLONG now = GetTickCount64();
-    if (g_running && (now >= g_cur_end || (g_cur.watch && log_watch_hit()))) {
+    const bool done = g_cur.frames ? g_polls - g_cur_start_poll >= g_cur.frames
+                                   : now >= g_cur_end || (g_cur.watch && log_watch_hit());
+    if (g_running && done) {
         if (g_cur.watch && !log_watch_hit()) logf("waitlog: timed out");
         if (g_cur.vk) post_key(g_cur.vk, false);
         if (g_cur.mouse) post_mouse(g_cur.mouse == 1 ? RI_MOUSE_LEFT_BUTTON_UP : RI_MOUSE_RIGHT_BUTTON_UP, 0, 0);
@@ -471,6 +488,7 @@ static void advance_locked() {
         g_cur = g_steps.front();
         g_steps.pop_front();
         g_cur_end = now + g_cur.ms;
+        g_cur_start_poll = g_polls;
         g_running = true;
         ++g_seq;
         if (g_cur.vk) post_key(g_cur.vk, true);
@@ -531,6 +549,7 @@ Requests control_poll() {
     }
     read_command_file();
     std::lock_guard lock(g_mx);
+    ++g_polls;
     advance_locked();
     req = g_pending;
     g_pending = Requests{};
