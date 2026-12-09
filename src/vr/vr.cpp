@@ -27,6 +27,7 @@ static Pose g_hand = identity();          // right controller relative to the re
 static bool g_hand_valid;
 static Pose g_hand_adjust = identity();   // [vr] hand_pitch, hand_offset
 static float g_hand_offset[3];
+static bool g_hand_at_tip;                 // [vr] hand_at=tip: the gun's grip at the model's tip (as before)
 static float g_sim_hand_yaw, g_sim_hand_pitch;
 
 static ID3D11Device* g_dev;
@@ -104,6 +105,8 @@ void init(ID3D11Device* device, ID3D11DeviceContext* context) {
         wchar_t buf[64];
         GetPrivateProfileStringW(L"vr", L"hand_offset", L"", buf, 64, path_in(L"k7vr.ini").c_str());
         if (buf[0]) swscanf_s(buf, L"%f,%f,%f", &g_hand_offset[0], &g_hand_offset[1], &g_hand_offset[2]);
+        GetPrivateProfileStringW(L"vr", L"hand_at", L"grip", buf, 64, path_in(L"k7vr.ini").c_str());
+        g_hand_at_tip = _wcsicmp(buf, L"tip") == 0;
         set_hand_pitch(ini_float(L"hand_pitch", 0));
     }
     wchar_t m[32];
@@ -205,9 +208,13 @@ void game_view(float game_xy_ratio, EyeConsts* out) {
     }
 }
 
-// The controller's pointing pose relative to its raw pose: the "tip" component of its render
-// model (where SteamVR's own laser pointers come from), so the aim follows the way the
-// controller is held. Identity if the model has no tip; [vr] hand_pitch then corrects by hand.
+// The hand's pose relative to the controller's raw pose. Its direction is the "tip" component's
+// of the render model (where SteamVR's own laser pointers come from), so the aim follows the way
+// the controller is held; [vr] hand_pitch corrects it by hand when a model has no tip. Its
+// position is the model's "handgrip" component, where the player's hand is: the tip lies ahead
+// of it (Quest-style models, which Steam Frame controllers also report: 7 cm ahead, 3 cm below),
+// and the character's hand put there floated off the controller (issue #2). [vr] hand_at=tip:
+// at the tip, as before. Without a handgrip: the raw pose's origin.
 static Pose controller_tip(::vr::TrackedDeviceIndex_t device) {
     static ::vr::TrackedDeviceIndex_t cached_device = ::vr::k_unTrackedDeviceIndexInvalid;
     static Pose tip = identity();
@@ -229,6 +236,19 @@ static Pose controller_tip(::vr::TrackedDeviceIndex_t device) {
              tip.m[0][3], tip.m[1][3], tip.m[2][3], fabsf(pitch), pitch >= 0 ? "above" : "below");
     } else {
         logf("vr: right controller model '%s' has no tip component; aiming along its raw axis (hand_pitch)", model);
+    }
+    if (!g_hand_at_tip) {
+        float grip[3] = {0, 0, 0};
+        ::vr::RenderModel_ComponentState_t gc{};
+        const bool has = models && model[0] &&
+                         models->GetComponentState(model, ::vr::k_pch_Controller_Component_HandGrip, &state, &mode, &gc);
+        if (has) {
+            const Pose g = from_openvr(gc.mTrackingToComponentLocal);
+            for (int i = 0; i < 3; ++i) grip[i] = g.m[i][3];
+        }
+        for (int i = 0; i < 3; ++i) tip.m[i][3] = grip[i];
+        logf("vr: the hand is at the controller's %s (%.3f,%.3f,%.3f m; [vr] hand_at=tip puts it at the tip)",
+             has ? "handgrip" : "origin (no handgrip component)", grip[0], grip[1], grip[2]);
     }
     return tip;
 }

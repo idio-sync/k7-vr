@@ -170,6 +170,7 @@ The "default" column is the mod's own value when a key is missing.
 | `destripe` | 1 | blend the game's alternating 1-pixel columns (fine vertical lines in the headset otherwise) |
 | `hand_pitch` | 0 | degrees the aim is tilted up from the controller's pointing axis |
 | `hand_offset` | 0,0,0 | grip point in the controller's frame (x right, y up, z back), metres |
+| `hand_at` | grip | where the character's hand goes on the controller: `grip`, the controller model's hand grip (where your hand is), or `tip`, the model's tip, where SteamVR's laser pointer starts (before 2026-12-08; on Quest-style models, which Steam Frame controllers report, about 7 cm ahead and 3 cm below the grip) |
 | `gun_scale` | 0.6 | gun and hand size |
 | `gun_clip` | 2 | how much forearm and sleeve shows behind the hand (game units); the cut follows the grip through the recoil |
 | `gun_recoil` | 1269:1 | per gun, `MESH:K,...`: the share K (0..1) of the game's recoil movement a listed gun makes in the hand, held back only as far as needed to keep it `gun_recoil_clearance_m` from the eyes; unlisted guns kick exactly as in the game. MESH is the grip's vertex count, logged when aiming starts ("gun mesh N vertices"): Dan's revolver 1269, Garcian's pistol 690. Dan's kick (about 4 units back and up) whole would hit the player's face. The kick's rotation is always kept |

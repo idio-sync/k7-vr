@@ -17,6 +17,7 @@
 //   destripe = 1                blend the game's alternating 1-pixel columns in the eye and screen images
 //   hand_pitch = 0              degrees the aim direction is tilted up from the controller's -z axis
 //   hand_offset = 0,0,0         grip point in the controller's frame, metres
+//   hand_at = grip              the hand at the controller model's hand grip, or tip (its laser tip)
 //   rumble = 1                  strength of the game's rumble on the controllers, 0..1 (0 = off)
 #include <d3d11.h>
 
